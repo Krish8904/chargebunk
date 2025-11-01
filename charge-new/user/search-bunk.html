@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <title>Search EV Bunks</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+
+  <style>
+    body {
+      font-family: 'Poppins', sans-serif;
+      background: linear-gradient(135deg, #001f3f, #003366);
+      color: white;
+      min-height: 100vh;
+      padding: 2rem;
+    }
+
+    h1 {
+      color: #fff;
+      text-align: center;
+      margin-bottom: 1.5rem;
+    }
+
+    .container {
+      max-width: 1200px;
+      margin: 0 auto;
+    }
+
+    .search-bar {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      gap: 15px;
+      margin-bottom: 30px;
+    }
+
+    .search-bar input {
+      width: 60%;
+      padding: 10px 15px;
+      border-radius: 8px;
+      border: none;
+      outline: none;
+      font-size: 1rem;
+      color: #003366;
+      background: rgba(255, 255, 255, 0.9);
+      transition: all 0.3s ease;
+    }
+
+    .search-bar input:focus {
+      box-shadow: 0 0 8px rgba(0, 198, 255, 0.6);
+      border: 2px solid #00a8ff;
+    }
+
+    .btn {
+      padding: 10px 20px;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+      background: linear-gradient(135deg, #00a8ff, #0097e6);
+      color: white;
+      font-weight: 600;
+      transition: all 0.3s ease;
+    }
+
+    .btn:hover {
+      background: linear-gradient(135deg, #0097e6, #00a8ff);
+      transform: translateY(-2px);
+    }
+
+    .search-container {
+      display: flex;
+      gap: 40px;
+      flex-wrap: wrap;
+      margin-top: 20px;
+    }
+
+    #map {
+      flex: 1 1 60%;
+      min-height: 500px;
+      border-radius: 16px;
+      overflow: hidden;
+      box-shadow: 0 8px 25px rgba(0, 0, 0, 0.25);
+    }
+
+    .cards-container {
+      flex: 1 1 35%;
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 20px;
+      max-height: 500px;
+      overflow-y: auto;
+    }
+
+    .bunk-card {
+      background: rgba(255, 255, 255, 0.15);
+      border-radius: 12px;
+      padding: 1.2rem;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+      transition: all 0.3s ease;
+      color: #fff;
+    }
+
+    .bunk-card:hover {
+      background: rgba(255, 255, 255, 0.25);
+      transform: translateY(-3px);
+    }
+
+    .bunk-card h3 {
+      font-size: 1.1rem;
+      margin-bottom: 8px;
+      color: #fff;
+    }
+
+    .bunk-card p {
+      font-size: 0.9rem;
+      color: rgba(255, 255, 255, 0.9);
+      margin: 4px 0;
+    }
+
+    .bunk-card .btn {
+      margin-top: 10px;
+      background: linear-gradient(135deg, #20bf6b, #26de81);
+    }
+
+    .bunk-card .btn:hover {
+      background: linear-gradient(135deg, #26de81, #20bf6b);
+    }
+
+    .cards-container::-webkit-scrollbar {
+      width: 8px;
+    }
+
+    .cards-container::-webkit-scrollbar-thumb {
+      background: rgba(255, 255, 255, 0.3);
+      border-radius: 4px;
+    }
+
+    @media (max-width: 900px) {
+      .search-container {
+        flex-direction: column;
+      }
+
+      #map,
+      .cards-container {
+        flex: 1 1 100%;
+        max-height: none;
+      }
+
+      .search-bar input {
+        width: 100%;
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <div class="container">
+    <h1>🔍 Search EV Bunks</h1>
+
+    <div class="search-bar">
+      <input type="text" id="searchInput" placeholder="Search by name or address" />
+      <button class="btn" id="searchBtn">Search</button>
+    </div>
+
+    <div class="search-container">
+      <div id="map"></div>
+      <div class="cards-container" id="searchResults"></div>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+  <script type="module">
+    import { db } from "../js/firebase-setup.js";
+    import { collection, getDocs } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore.js";
+
+    const map = L.map('map').setView([19.0760, 72.8777], 12);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '&copy; OpenStreetMap contributors'
+    }).addTo(map);
+
+    const resultsDiv = document.getElementById('searchResults');
+    const markersLayer = L.layerGroup().addTo(map);
+    let allBunks = [];
+
+    // ✅ Fetch all bunks from Firestore
+    async function loadBunks() {
+      try {
+        const snapshot = await getDocs(collection(db, "bunks"));
+        allBunks = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+        renderResults(allBunks);
+      } catch (err) {
+        console.error("Error loading bunks:", err);
+        resultsDiv.innerHTML = "<p style='text-align:center;'>Error loading bunks. Check console.</p>";
+      }
+    }
+
+    // ✅ Search bunks
+    function searchBunks() {
+      const query = document.getElementById('searchInput').value.toLowerCase();
+      const filtered = allBunks.filter(b =>
+        b.name.toLowerCase().includes(query) ||
+        b.address.toLowerCase().includes(query)
+      );
+      renderResults(filtered);
+    }
+
+    // ✅ Render bunk cards and map markers
+    function renderResults(bunks) {
+      resultsDiv.innerHTML = "";
+      markersLayer.clearLayers();
+
+      if (bunks.length === 0) {
+        resultsDiv.innerHTML = "<p style='text-align:center;'>No bunks found.</p>";
+        return;
+      }
+
+      bunks.forEach(b => {
+        const card = document.createElement('div');
+        card.className = 'bunk-card';
+
+        let vacantCount = 0;
+        if (b.slots && Array.isArray(b.slots)) {
+          vacantCount = b.slots.filter(s => s.status === "Vacant").length;
+        }
+
+        card.innerHTML = `
+          <h3>${b.name}</h3>
+          <p><b>📍 Address:</b> ${b.address}</p>
+          <p><b>📞 Mobile:</b> ${b.mobile}</p>
+          <p><b>⚡ Vacant Slots:</b> ${vacantCount}</p>
+          <button class="btn" onclick="window.open('https://www.google.com/maps/dir/?api=1&destination=${b.lat},${b.lng}', '_blank')">Navigate</button>
+        `;
+
+        resultsDiv.appendChild(card);
+
+        if (b.lat && b.lng) {
+          L.marker([b.lat, b.lng])
+            .addTo(markersLayer)
+            .bindPopup(`<b>${b.name}</b><br>${b.address}<br>Vacant Slots: ${vacantCount}`);
+        }
+      });
+
+      const bounds = bunks.map(b => [b.lat, b.lng]);
+      if (bounds.length > 0) map.fitBounds(bounds, { padding: [50, 50] });
+    }
+
+    document.getElementById('searchBtn').addEventListener('click', searchBunks);
+    loadBunks();
+  </script>
+</body>
+
+</html>
